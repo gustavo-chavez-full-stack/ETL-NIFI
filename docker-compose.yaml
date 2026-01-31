@@ -1,0 +1,123 @@
+services:
+  # Gestion Pipelines
+  nifi:
+    image: apache/nifi:latest
+    restart: always
+    container_name: nifi
+    ports:
+      - "8443:8443"
+    environment:
+      SINGLE_USER_CREDENTIALS_USERNAME: admin
+      SINGLE_USER_CREDENTIALS_PASSWORD: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      TZ: America/Santiago
+    networks:
+      trino-pg-superset:
+    volumes:
+      - ./nifi/driver:/tmp/driver
+      - ./nifi/file:/tmp/file
+
+  # Minio Storage Server
+  minio:
+    image: minio/minio:latest
+    restart: always
+    container_name: minio
+    environment:
+      MINIO_ROOT_USER: admin
+      MINIO_ROOT_PASSWORD: Password1234!
+      MINIO_REGION_NAME: us-east-1
+      MINIO_REGION: us-east-1
+      TZ: America/Santiago
+    networks:
+      trino-pg-superset:
+    ports:
+      - 9001:9001
+      - 9000:9000
+    command: ["server", "/data", "--console-address", ":9001"]
+    volumes:
+      - ./minio/data:/data
+  # Nessie Catalog Server Using In-Memory Store
+  nessie:
+    image: projectnessie/nessie:latest
+    restart: always
+    container_name: nessie
+    networks:
+      trino-pg-superset:
+    ports:
+      - 19120:19120
+    environment:
+      TZ: America/Santiago
+  # Trino (SQL query engine)
+  trino:
+    image: trinodb/trino:latest
+    restart: always
+    container_name: trino
+    ports:
+      - "8080:8080" # Trino UI and API
+    environment:
+      NESSIE_URI: http://nessie:19120/api/v1
+      TZ: America/Santiago
+    volumes:
+      - ./trino/catalog:/etc/trino/catalog
+    networks:
+      trino-pg-superset:
+  ## Dremio
+  #dremio:
+  #  platform: linux/x86_64
+  #  image: dremio/dremio-oss:latest
+  #  restart: always
+  #  ports:
+  #    - 9047:9047
+  #    - 31010:31010
+  #    - 32010:32010
+  #    - 45678:45678
+  #  container_name: dremio
+  #  environment:
+  #    DREMIO_JAVA_SERVER_EXTRA_OPTS: -Dpaths.dist=file:///opt/dremio/data/dist
+  #    TZ: America/Santiago
+  #  networks:
+  #    trino-pg-superset:
+  # Postgres
+  postgres:
+    image: postgres:latest
+    restart: always
+    container_name: postgres
+    environment:
+      POSTGRES_USER: usuario
+      POSTGRES_PASSWORD: contrasena
+      POSTGRES_DB: basededatos
+      TZ: America/Santiago
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./postgres/data:/var/lib/postgresql/data
+    networks:
+      trino-pg-superset:
+  #Superset
+  superset:
+    image: apache/superset:latest
+    container_name: superset
+    restart: always
+    ports:
+      - "8088:8088"
+    environment:
+      SUPERSET_SECRET_KEY: supersecretkey
+      ADMIN_USERNAME: admin
+      ADMIN_PASSWORD: admin
+      ADMIN_FIRST_NAME: Admin
+      ADMIN_LAST_NAME: User
+      ADMIN_EMAIL: admin@superset.com
+      TZ: America/Santiago
+    networks:
+      trino-pg-superset:
+    depends_on:
+      - trino
+    command: >
+      /bin/bash -c "
+        pip install sqlalchemy-trino &&
+        superset db upgrade &&
+        superset fab create-admin --username admin --firstname Admin --lastname User --email admin@superset.com --password admin &&
+        superset init &&
+        superset run -h 0.0.0.0 -p 8088"
+
+networks:
+  trino-pg-superset:
